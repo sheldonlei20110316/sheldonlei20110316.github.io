@@ -1648,6 +1648,34 @@ function errText(e){
 }
 
 function tesseractReady(){ return typeof Tesseract !== 'undefined' && Tesseract && typeof Tesseract.createWorker === 'function'; }
+
+/* 測 blob Worker 能不能用：回傳可用性與失敗原因，不拋錯 */
+async function probeBlobWorker(){
+  const t0 = performance.now();
+  if (typeof Worker === 'undefined') return {ok:false, why:'瀏覽器不支援 Worker（太舊）', ms:0};
+  let url = '';
+  try{
+    url = URL.createObjectURL(new Blob(['self.onmessage=function(){self.postMessage(1)}'], {type:'text/javascript'}));
+  }catch(e){
+    return {ok:false, why:'不能建立 blob 網址（' + errText(e) + '）', ms:0};
+  }
+  return await new Promise(resolve => {
+    let w = null, done = false;
+    const fin = (ok, why) => {
+      if (done) return; done = true;
+      try{ if (w) w.terminate(); }catch(e){}
+      try{ URL.revokeObjectURL(url); }catch(e){}
+      resolve({ok, why: why || '', ms: Math.round(performance.now() - t0)});
+    };
+    try{ w = new Worker(url); }
+    catch(e){ return fin(false, '建立 Worker 被拒：' + (e && (e.name || '') ) + (e && e.message ? '（' + e.message + '）' : '')); }
+    w.onmessage = () => fin(true);
+    w.onerror = e => fin(false, 'Worker 內部出錯：' + ((e && (e.message || e.type)) || '不明原因'));
+    w.onmessageerror = () => fin(false, 'Worker 訊息無法傳遞');
+    try{ w.postMessage(0); }catch(e){ return fin(false, '無法傳訊息給 Worker：' + errText(e)); }
+    setTimeout(() => fin(false, '5 秒內沒有回應（背景執行被限制）'), 5000);
+  });
+}
 function loadScript(src){
   return new Promise((res, rej) => {
     const s = document.createElement('script');
@@ -1861,9 +1889,19 @@ async function buildWorkerDirect(lang){
 }
 
 /* lang: 'chi_sim' 看圖認字 */
+let __wkStatus = null;
+async function workerUsable(){
+  if (__wkStatus && __wkStatus.ok) return __wkStatus;   // 成功就記住；失敗每次重測，避免一次誤判鎖死
+  __wkStatus = await probeBlobWorker();
+  return __wkStatus;
+}
 async function getWorker(lang, onStep){
   lang = lang || 'chi_sim';
   if (workers[lang]) return workers[lang];
+  const wk = await workerUsable();
+  if (!wk.ok){
+    throw new Error('這個瀏覽器不讓網頁開背景執行緒（' + wk.why + '），識別引擎起不來。請改用 Safari / Chrome 直接開這個網址，或手打／貼上取件碼。');
+  }
   if (!(await ensureTesseract(onStep))){
     throw new Error('識別引擎腳本下載不到（' + (__scriptFails.join('、') || '所有資源站') + ' 都連不上）');
   }
@@ -2003,21 +2041,10 @@ async function diagnoseOCR(){
   const env = IS_FILE ? '本機檔案（file://）' : (IS_OPAQUE ? '無來源預覽（origin 為 null）' : location.protocol + '//' + location.host);
   out.push('● 開啟方式：' + env + '　<span style="color:var(--ok)">→ 可直接跑識別</span>');
 
-  let workerOK = false;
-  try{
-    const code = 'self.onmessage=()=>self.postMessage("pong")';
-    const w = new Worker(URL.createObjectURL(new Blob([code], {type:'text/javascript'})));
-    workerOK = await new Promise(res => {
-      w.onmessage = () => res(true);
-      w.onerror = () => res(false);
-      w.postMessage(0);
-      setTimeout(() => res(false), 3000);
-    });
-    w.terminate();
-  }catch(e){ workerOK = false; }
-  out.push('● 背景執行緒（blob Worker）：' + (workerOK
-    ? '<span style="color:var(--ok)">可用</span>'
-    : '<span style="color:var(--danger)">不可用 → 這個瀏覽器太舊或被限制，識別無法進行</span>'));
+  const wk = await probeBlobWorker();
+  out.push('● 背景執行緒（blob Worker）：' + (wk.ok
+    ? '<span style="color:var(--ok)">可用 · ' + wk.ms + ' ms</span>'
+    : '<span style="color:var(--danger)">不可用（' + esc(wk.why) + '）</span><br><span style="color:var(--sub)">識別一定要靠它；請用 Safari 或 Chrome 直接開這個網址，不要用微信、Line 或 App 內建預覽開啟。</span>'));
 
   for (const c of TESS_CDNS){
     if (!c.pkg) continue;
@@ -2395,11 +2422,25 @@ async function fillDiag(){
     ['本機儲存', ls.n + ' 項 · ' + ls.kb + ' KB', 'ok'],
     ['識別快取', idb.keys.length ? idb.keys.length + ' 項 · ' + idb.kb + ' KB' : '空（第一次識別才下載）', idb.keys.length ? 'ok' : ''],
     ['識別引擎', tesseractReady() ? '已載入' : '未載入', tesseractReady() ? 'ok' : ''],
+    ['背景執行緒', 'wk-probe', ''],
     ['雲端同步', sync.on ? (sync.err ? '連不上，自動重試中' : '已連線 · 最後 ' + fmtTime(sync.lastAt)) : '未連線', sync.on && !sync.err ? 'ok' : 'bad'],
     ['資料量', db.items.length + ' 筆（待取 ' + db.items.filter(i => !i.done).length + '）', 'ok'],
     ['身分', session ? (session.name + (session.admin ? ' · 管理權限' : '') + ' · ' + session.user) : '—', 'ok']
   ];
   box.innerHTML = rows.map(([k, v, c]) => kvRow(k, v, c)).join('');
+
+  let wkEl = null;
+  Array.prototype.forEach.call(box.querySelectorAll('.kv'), row => {
+    const k = row.querySelector('.k');
+    if (!wkEl && k && k.textContent === '背景執行緒') wkEl = row.querySelector('.v');
+  });
+  if (wkEl){
+    wkEl.textContent = '測試中…';
+    probeBlobWorker().then(r => {
+      wkEl.textContent = r.ok ? '可用 · ' + r.ms + ' ms' : '不可用 — ' + r.why;
+      wkEl.className = 'v ' + (r.ok ? 'ok' : 'bad');
+    });
+  }
 }
 
 async function testCdns(){
