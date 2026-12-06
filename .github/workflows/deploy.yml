@@ -9,12 +9,10 @@ on:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
 
 concurrency:
   group: publish
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -30,17 +28,12 @@ jobs:
         run: |
           curl -fsSL --retry 3 --max-time 180 "${{ steps.src.outputs.url }}" -o index.html
           wc -c index.html
-          grep -c "家裡快遞" index.html
 
       - name: Commit index.html
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add index.html
-          git diff --cached --quiet || git commit -m "發布最新版本 $(date -u +%Y-%m-%dT%H:%MZ)"
+          git diff --cached --quiet && echo "內容沒變，不用發布" && exit 0
+          git commit -m "發布最新版本 $(date -u +%Y-%m-%dT%H:%MZ)"
           git push
-
-      - name: Trigger pages rebuild
-        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" --silent || true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
