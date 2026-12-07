@@ -36,6 +36,8 @@
   --danger-soft:#fdecec;
   --warn:#b45309;
   --warn-soft:#fef4e5;
+  --del:#e5484d;
+  --del-2:#8f2024;
   --shadow-sm:0 1px 2px rgba(16,24,40,.05);
   --shadow-md:0 1px 2px rgba(16,24,40,.05), 0 10px 26px -16px rgba(16,24,40,.22);
   --shadow-lg:0 24px 60px -26px rgba(16,24,40,.28);
@@ -69,6 +71,8 @@ html[data-theme="dark"]{
   --danger-soft:rgba(255,111,115,.13);
   --warn:#f0b45f;
   --warn-soft:rgba(240,180,95,.13);
+  --del:#c94247;
+  --del-2:#78262a;
   --shadow-sm:0 1px 2px rgba(0,0,0,.4);
   --shadow-md:0 1px 2px rgba(0,0,0,.35), 0 12px 28px -18px rgba(0,0,0,.85);
   --shadow-lg:0 26px 60px -28px rgba(0,0,0,.9);
@@ -281,6 +285,7 @@ button:active{transform:scale(.975)}
 .btn-ok{background:var(--ok-soft);color:var(--ok);flex:1;box-shadow:inset 0 0 0 1px var(--line-2);}
 .btn-grey{background:var(--card-2);color:var(--ink-2);box-shadow:inset 0 0 0 1px var(--line-2);}
 .btn-danger{background:var(--danger-soft);color:var(--danger);box-shadow:inset 0 0 0 1px var(--line-2);}
+.btn-danger.armed{background:var(--del);color:#fff;box-shadow:none}
 .btn-sm{padding:8px 13px;font-size:13px;border-radius:10px}
 
 .item-done{background:var(--card-2);box-shadow:var(--shadow-sm)}
@@ -488,8 +493,23 @@ details summary{font-size:12.5px;color:var(--sub);cursor:pointer}
 .abar .tr{flex:1;height:8px;border-radius:99px;background:rgba(17,24,39,.07);overflow:hidden}
 .abar .tr i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#5b8cff,#3d5afe)}
 .abar .vl{width:34px;text-align:right;font-weight:750;font-variant-numeric:tabular-nums}
-.arow{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line-2)}
-.arow:last-child{border-bottom:0}
+.arow{display:flex;align-items:center;gap:10px;padding:11px 0}
+.swipe{position:relative;overflow:hidden;border-bottom:1px solid var(--line-2)}
+.swipe:last-child{border-bottom:0}
+.swipe .arow{
+  position:relative;z-index:2;background:var(--card);
+  transition:transform .24s cubic-bezier(.22,.8,.3,1);
+  touch-action:pan-y;will-change:transform;
+}
+.swipe-del{
+  position:absolute;top:0;right:0;bottom:0;width:88px;z-index:1;
+  display:flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:0;
+  font-family:inherit;font-size:13.5px;font-weight:800;letter-spacing:1px;color:#fff;
+  background:var(--del);cursor:pointer;user-select:none;
+  transition:background .16s ease;
+}
+.swipe-del.armed{background:var(--del-2)}
+.swipe-del:active{filter:brightness(.94)}
 .arow .c{flex:1;min-width:0}
 .arow .c b{display:block;font-family:ui-monospace,Menlo,monospace;font-size:15px;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .arow .c span{font-size:11.5px;color:var(--sub)}
@@ -1190,7 +1210,21 @@ function openMore(it){
   $('#mEdit').onclick = () => { close(); openEdit(it); };
   if ($('#mDone')) $('#mDone').onclick = () => { close(); doAct('done', it.id); };
   if ($('#mUndone')) $('#mUndone').onclick = () => { close(); doAct('undone', it.id); };
-  $('#mDel').onclick = () => { close(); doAct('del', it.id); };
+  /* 刪除要連點兩次，第一次只是「上膛」，防手滑誤刪 */
+  let mDelT = null;
+  $('#mDel').onclick = () => {
+    const btn = $('#mDel');
+    if (!btn.classList.contains('armed')){
+      btn.classList.add('armed');
+      btn.textContent = '再點一次確認刪除';
+      clearTimeout(mDelT);
+      mDelT = setTimeout(() => { btn.classList.remove('armed'); btn.textContent = '刪除這筆'; }, 3000);
+      if (navigator.vibrate) { try{ navigator.vibrate(8); }catch(err){} }
+      return;
+    }
+    clearTimeout(mDelT);
+    close(); doAct('del', it.id);
+  };
   mask.onclick = e => { if (e.target === mask) close(); };
 }
 
@@ -2380,11 +2414,105 @@ function dataListHTML(){
   if (q) list = list.filter(i => [i.full, i.owner, i.store, i.note].join(' ').toLowerCase().includes(q));
   if (!list.length) return '<div class="hint">沒有符合的記錄</div>';
   return list.slice(0, 200).map(i =>
-    '<div class="arow"><div class="c"><b>' + esc(i.full) + '</b><span>' + esc(i.owner) + ' · ' + esc(i.store || '') + ' · ' + fmtTime(i.createdAt) + (i.done ? ' · 已出庫' : '') + '</span></div>' +
-    (i.done ? '<button class="mini" data-aact="undone" data-id="' + i.id + '">撤回</button>' : '<button class="mini" data-aact="done" data-id="' + i.id + '">出庫</button>') +
-    '<button class="mini" data-aact="edit" data-id="' + i.id + '">改</button>' +
-    '<button class="mini dg" data-aact="del" data-id="' + i.id + '">刪</button></div>'
+    '<div class="swipe" data-id="' + i.id + '">' +
+      '<div class="arow"><div class="c"><b>' + esc(i.full) + '</b><span>' + esc(i.owner) + ' · ' + esc(i.store || '—') + ' · ' + fmtTime(i.createdAt) + (i.done ? ' · 已出庫' : '') + '</span></div>' +
+      (i.done ? '<button class="mini" data-aact="undone" data-id="' + i.id + '">撤回</button>' : '<button class="mini" data-aact="done" data-id="' + i.id + '">出庫</button>') +
+      '<button class="mini" data-aact="edit" data-id="' + i.id + '">改</button></div>' +
+      '<button class="swipe-del" type="button" data-swipe-del="' + i.id + '">刪除</button>' +
+    '</div>'
   ).join('');
+}
+
+/* ---------- 左滑刪除（只在管理員資料頁） ----------
+   手勢：向左拖過一半就停在紅色塊，向右拖或點一下收回。
+   刪除：紅色塊要連點兩次，第一次只是「上膛」，避免手滑。 */
+const SWIPE_W = 88;
+function swipeSetOpen(sw, open, animate){
+  const body = sw.querySelector('.arow');
+  if (!body) return;
+  body.style.transition = animate === false ? 'none' : '';
+  body.style.transform = open ? 'translateX(-' + SWIPE_W + 'px)' : 'translateX(0)';
+  sw.classList.toggle('on', !!open);
+}
+function swipeCloseAll(except){
+  document.querySelectorAll('#aList .swipe.on').forEach(sw => { if (sw !== except) swipeSetOpen(sw, false); });
+}
+function swipeArm(btn, on){
+  btn.classList.toggle('armed', !!on);
+  btn.textContent = on ? '再點一次' : '刪除';
+}
+function initSwipes(root){
+  if (!root) return;
+  root.querySelectorAll('.swipe').forEach(sw => {
+    if (sw.dataset.bound) return;
+    sw.dataset.bound = '1';
+    const body = sw.querySelector('.arow');
+    const del = sw.querySelector('.swipe-del');
+    let x0 = 0, y0 = 0, dx = 0, dragging = false, moved = false, wasOpen = false;
+
+    body.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      x0 = e.clientX; y0 = e.clientY; dx = 0; dragging = false; moved = false;
+      wasOpen = sw.classList.contains('on');
+      if (wasOpen) swipeCloseAll(sw);
+    });
+
+    body.addEventListener('pointermove', e => {
+      if (!x0 && !y0) return;
+      const ax = e.clientX - x0, ay = e.clientY - y0;
+      if (!dragging){
+        if (Math.abs(ax) < 9) return;
+        if (Math.abs(ax) <= Math.abs(ay)){ x0 = 0; y0 = 0; return; }   // 直向是捲動
+        dragging = true;
+        body.style.transition = 'none';
+        try{ body.setPointerCapture(e.pointerId); }catch(err){}
+      }
+      moved = true;
+      dx = ax;
+      let tx = (wasOpen ? -SWIPE_W : 0) + ax;
+      tx = Math.max(-SWIPE_W, Math.min(6, tx));       // 往右留一點回彈感
+      body.style.transform = 'translateX(' + tx + 'px)';
+    });
+
+    const finish = () => {
+      if (!dragging) { x0 = 0; y0 = 0; return; }
+      const base = wasOpen ? -SWIPE_W : 0;
+      const end = base + dx;
+      dragging = false;
+      swipeSetOpen(sw, end < -SWIPE_W / 2);
+      if (moved){
+        sw._swallow = true;                      // 吞掉這次的點擊，避免誤觸按鈕
+        setTimeout(() => { sw._swallow = false; }, 350);
+      }
+      x0 = 0; y0 = 0; dx = 0;
+    };
+    body.addEventListener('pointerup', finish);
+    body.addEventListener('pointercancel', finish);
+    body.addEventListener('pointerleave', e => { if (dragging) finish(); });
+
+    /* 拖動後的那一下不要當成點按；已展開時點內容收回 */
+    body.addEventListener('click', e => {
+      if (sw._swallow){ sw._swallow = false; e.stopPropagation(); e.preventDefault(); return; }
+      if (sw.classList.contains('on')){ e.stopPropagation(); swipeSetOpen(sw, false); }
+    }, true);
+
+    /* 紅色塊：第一次點上膛，第二次才刪 */
+    let armTimer = null;
+    del.addEventListener('click', e => {
+      e.stopPropagation(); e.preventDefault();
+      swipeCloseAll(sw);          // 只收起其他行，這一列要留著讓你點第二次
+      if (!del.classList.contains('armed')){
+        swipeArm(del, true);
+        clearTimeout(armTimer);
+        armTimer = setTimeout(() => swipeArm(del, false), 2600);
+        if (navigator.vibrate) { try{ navigator.vibrate(8); }catch(err){} }
+        return;
+      }
+      clearTimeout(armTimer);
+      swipeArm(del, false);
+      doAct('del', del.dataset.swipeDel);
+    });
+  });
 }
 
 function dataHTML(){
@@ -2396,7 +2524,7 @@ function dataHTML(){
   h += '<button class="btn-grey btn-sm" style="flex:1" data-aact="csv">匯出 CSV</button>';
   h += '<button class="btn-grey btn-sm" style="flex:1" data-aact="tidy">整理資料</button>';
   h += '<input type="file" id="aImp" accept="application/json,.json" style="display:none"></div>';
-  h += '<div class="hint" style="margin-top:10px">備份是 JSON，含全部記錄與家人名單，可換手機時搬過去。</div></div>';
+  h += '<div class="hint" style="margin-top:10px">備份是 JSON，含全部記錄與家人名單，可換手機時搬過去。<br>要刪某一筆：在清單上向左滑，右邊會出現紅色「刪除」，連點兩下才真的刪掉。</div></div>';
   h += '<div class="card"><div style="display:flex;align-items:center;margin-bottom:2px"><label class="f" style="margin:0;flex:1">全部記錄（' + db.items.length + '）</label><button class="btn-grey btn-sm" data-aact="clearDone">清空已出庫</button></div>';
   h += '<div id="aList">' + dataListHTML() + '</div></div>';
   return h;
@@ -2438,7 +2566,12 @@ function renderAdmin(){
   applyPane();
 
   const aq = $('#aq');
-  if (aq) aq.oninput = () => { adminQuery = aq.value; const l = $('#aList'); if (l) l.innerHTML = dataListHTML(); };
+  if (aq) aq.oninput = () => {
+    adminQuery = aq.value;
+    const l = $('#aList');
+    if (l){ l.innerHTML = dataListHTML(); initSwipes(l); }
+  };
+  if (adminTab === 'data') initSwipes($('#aList'));
   const imp = $('#aImp');
   if (imp) imp.onchange = e => { const f = e.target.files && e.target.files[0]; if (f) importJSON(f); e.target.value = ''; };
   if (adminTab === 'diag') fillDiag();
