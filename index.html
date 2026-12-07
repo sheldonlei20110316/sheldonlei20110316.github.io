@@ -258,6 +258,10 @@ header.top{
   letter-spacing:.6px;line-height:1.3;word-break:break-all;margin:10px 0 6px;
   font-variant-numeric:tabular-nums;color:var(--ink);
 }
+.code-lab{
+  display:block;font-family:inherit;font-size:11.5px;font-weight:750;color:var(--sub);
+  letter-spacing:0;line-height:1.4;margin-bottom:1px;
+}
 .short-tag{
   display:inline-block;vertical-align:middle;font-size:11px;font-weight:750;
   color:var(--warn);background:var(--warn-soft);padding:2px 8px;border-radius:7px;letter-spacing:0;
@@ -342,11 +346,14 @@ textarea{
   transition:background .18s ease,border-color .18s ease;
 }
 .brow .ck.on{background:var(--accent);border-color:var(--accent)}
-.brow .bcode{
-  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:17px;font-weight:700;
-  letter-spacing:.4px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+.brow .bcode{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}
+.brow .bcode .code-lab{font-size:11px;font-weight:750;color:var(--sub);letter-spacing:0;line-height:1.4}
+.brow .bcode .code-num{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:18.5px;font-weight:800;
+  letter-spacing:.5px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   font-variant-numeric:tabular-nums;
 }
+.brow select.need{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
 .brow .bmeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:7px;cursor:pointer;font-size:12px;font-weight:750;color:var(--ok)}
 .brow .bmeta .who{color:var(--sub);font-weight:650;background:none;padding:0;font-size:12px}
 .brow .bmeta .arrow{color:#b0b6c0;font-weight:600}
@@ -938,7 +945,7 @@ function cardHTML(it){
     h += '<span class="tag-done">已出庫</span><span class="clear-in" data-clear="' + (it.doneAt || 0) + '">' + mm + ':' + String(ss).padStart(2, '0') + ' 後清除</span>';
   }
   h += '</div>';
-  h += '<div class="code-big">' + esc(it.full) + (it.isShort ? ' <span class="short-tag">' + (it.shortN ? '後' + it.shortN + '位' : '短碼') + '</span>' : '') + '</div>';
+  h += '<div class="code-big">' + (it.isShort ? '<span class="code-lab">出示單號後' + (it.shortN || '末') + '位</span>' : '') + esc(it.full) + '</div>';
   h += '<div class="meta">';
   if (it.note) h += '<span>備註：' + esc(it.note) + '</span>';
   if (it.addedBy && it.addedBy !== it.owner) h += '<span>由 ' + esc(it.addedBy) + ' 登記</span>';
@@ -1207,9 +1214,15 @@ function openEdit(it){
     const v = $('#eCode').value.trim();
     if (!v){ toast('取件碼不能空'); return; }
     const p = parseOne(v);
-    it.owner = eOwner; it.store = eStore; it.full = p.full || v; it.label = p.label; it.code = p.code;
+    const typed = p.full || v;
+    const same = typed === it.full;
+    it.owner = eOwner; it.store = eStore; it.full = typed; it.label = p.label; it.code = p.code;
     it.note = $('#eNote').value.trim();
-    it.isShort = /^\d{2,3}$/.test(it.full);
+    if (same){
+      // 沒改號碼就保留「後 X 位」的標記
+    } else if (!it.isShort && /^\d{2,3}$/.test(it.full)){
+      it.isShort = true;
+    }
     it.upd = Date.now();
     save(); close(); refreshView(); toast('已更新');
   };
@@ -1334,7 +1347,7 @@ function guideMarkup(){
   let h = '<details class="fold"><summary>怎麼用（3 步）</summary><div style="margin-top:10px">';
   const steps = [
     ['登記', '拍快遞截圖或貼短信，按「加入批次」；也可以直接打取件碼。'],
-    ['核對', '每行門店會自動判，判錯在那一行改一下，按「登記已勾選」。'],
+    ['核對', '每行門店會自動判，判錯在那一行改一下；若是「出示單號後 X 位」那種，會要你自己選門店，按「登記已勾選」。'],
     ['取件', '去驛站報號，回來在清單按「✓ 已出庫」，10 分鐘後自動清掉。']
   ];
   h += '<div class="steps">';
@@ -1350,7 +1363,8 @@ function guideMarkup(){
   h += '個位貨架號帶零 → <b>郵政</b>，例 03-8-0814；不帶零 → <b>D1</b><br>';
   h += '100-架號-碼 → <b>喵站</b>，例 100-20-1239<br>';
   h += 'S-架號-碼／J-架號-碼 → <b>喵站</b>／<b>京東</b><br>';
-  h += '判不出的會先放預設門店，登記前改一下。</div></details>';
+  h += '判不出的會先放預設門店，登記前改一下。<br>';
+  h += '<b>圖上寫「出示單號後 X 位」時不自動判店</b>，一定會問你選哪家，因為只看幾位數認不出驛站。</div></details>';
   return h;
 }
 
@@ -1374,15 +1388,19 @@ function pushBatch(list){
     if (!full) return;
     if (draft.batch.some(r => r.full === full)) return;
     const cls = classifyCode(full);
+    /* 圖上寫「出示單號後 X 位」時，單號本身判斷不出門店，強制手動選 */
+    const shortRow = !!(meta && meta.isShort);
     draft.batch.push({
       id: uid(), full,
-      store: cls ? cls.store : draft.store,
+      store: shortRow ? '' : (cls ? cls.store : draft.store),
       owner: draft.owner,
       note: draft.note || '',
       on: true,
-      ambiguous: !!(cls && cls.ambiguous),
-      confirmed: !(cls && cls.ambiguous),
-      isShort: !!(meta && meta.isShort),
+      needStore: shortRow,
+      ambiguous: shortRow ? false : !!(cls && cls.ambiguous),
+      confirmed: shortRow ? false : !(cls && cls.ambiguous),
+      open: shortRow,
+      isShort: shortRow,
       shortN: (meta && meta.shortN) || 0
     });
     added++;
@@ -1420,16 +1438,20 @@ function renderBatch(){
     h += '<div class="brow ' + (r.on ? '' : 'off') + '">';
     h += '<div class="top">';
     h += '<div class="ck ' + (r.on ? 'on' : '') + '" data-ck="' + i + '">' + (r.on ? '✓' : '') + '</div>';
-    h += '<div class="bcode" data-tog="' + i + '">' + esc(r.full) + '</div>';
+    h += '<div class="bcode" data-tog="' + i + '">';
+    if (r.isShort) h += '<span class="code-lab">出示單號後' + (r.shortN || '末') + '位</span>';
+    h += '<span class="code-num">' + esc(r.full) + '</span></div>';
     h += '<div style="width:22px;text-align:center;color:#b0b6c0;cursor:pointer;font-size:15px" data-del="' + i + '">✕</div>';
     h += '</div>';
-    h += '<div class="bmeta" data-tog="' + i + '">' + esc(r.store) + '<span class="who">· ' + esc(r.owner) + '</span><span class="arrow">▾</span>';
-    if (r.isShort) h += '<span class="short-tag">' + (r.shortN ? '後' + r.shortN + '位' : '短碼') + '</span>';
+    h += '<div class="bmeta" data-tog="' + i + '">' + (r.needStore ? '<span style="color:var(--warn)">還沒選門店</span>' : esc(r.store || '—')) + '<span class="who">· ' + esc(r.owner) + '</span><span class="arrow">▾</span>';
+    if (r.needStore) h += '<span class="short-tag">要自己選</span>';
     if (findDup(r.full).length) h += '<span class="short-tag" style="color:var(--danger);background:var(--danger-soft)">重複</span>';
     if (r.ambiguous && !r.confirmed) h += '<span class="short-tag">郵政／D1？</span>';
     h += '</div>';
     h += '<div class="grid"' + (r.open ? '' : ' hidden') + '>';
-    h += '<select data-fs="' + i + '">' + STORES.map(s => '<option value="' + esc(s) + '"' + (r.store === s ? ' selected' : '') + '>' + esc(s) + '</option>').join('') + '</select>';
+    h += '<select data-fs="' + i + '"' + (r.needStore ? ' class="need"' : '') + '>'
+      + (r.needStore ? '<option value="" selected>選門店（必選）</option>' : '')
+      + STORES.map(s => '<option value="' + esc(s) + '"' + (r.store === s ? ' selected' : '') + '>' + esc(s) + '</option>').join('') + '</select>';
     h += '<select data-fo="' + i + '">' + db.family.map(f => '<option value="' + esc(f) + '"' + (r.owner === f ? ' selected' : '') + '>' + esc(f) + '</option>').join('') + '</select>';
     h += '<input data-fn="' + i + '" value="' + esc(r.note) + '" placeholder="備註（可空）" style="grid-column:1/3">';
     h += '</div></div>';
@@ -1446,7 +1468,8 @@ function renderBatch(){
   area.querySelectorAll('[data-del]').forEach(el => el.onclick = () => { draft.batch.splice(+el.dataset.del, 1); renderBatch(); });
   area.querySelectorAll('[data-fs]').forEach(el => el.onchange = () => {
     const r = draft.batch[+el.dataset.fs];
-    r.store = el.value; r.confirmed = true; renderBatch();
+    if (!el.value) return;                 // 沒選就保持待選狀態
+    r.store = el.value; r.confirmed = true; r.needStore = false; renderBatch();
   });
   area.querySelectorAll('[data-fo]').forEach(el => el.onchange = () => { draft.batch[+el.dataset.fo].owner = el.value; });
   area.querySelectorAll('[data-fn]').forEach(el => el.oninput = () => { draft.batch[+el.dataset.fn].note = el.value; });
@@ -1457,6 +1480,13 @@ async function submitBatch(){
   if (submitting) return;
   const picked = draft.batch.filter(r => r.on);
   if (!picked.length){ toast('先勾選要登記的項目'); return; }
+  /* 短碼那幾筆沒選門店就先問清楚，避免記錯驛站 */
+  for (const r of picked){
+    if (!r.needStore) continue;
+    const st = await askPickStore(r);
+    if (!st){ toast('還有 ' + picked.filter(x => x.needStore).length + ' 筆沒選門店'); renderBatch(); return; }
+    r.store = st; r.needStore = false; r.confirmed = true;
+  }
   submitting = true;
   let added = 0, replaced = 0, kept = 0;
   const consumed = [];   // 已經處理完的批次列
@@ -1517,6 +1547,30 @@ function findDup(full){
 function fmtTime(ts){
   const t = new Date(ts);
   return (t.getMonth() + 1) + '/' + t.getDate() + ' ' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+}
+
+/* 手動選門店：短碼（出示單號後 X 位）一律走這裡 */
+function askPickStore(row){
+  return new Promise(resolve => {
+    const mask = $('#mask'), sheet = $('#sheet');
+    let h = '<h3>這筆要選門店</h3>';
+    h += '<div class="sub">圖上寫「出示單號後' + (row.shortN || '末') + '位」，只看這幾位判斷不出是哪家，請照取件通知上的驛站選。</div>';
+    h += '<div style="background:var(--card-2);border-radius:14px;padding:12px 14px;margin:14px 0">';
+    h += '<div class="code-lab" style="font-size:11px;color:var(--sub);font-weight:750">出示單號後' + (row.shortN || '末') + '位</div>';
+    h += '<div style="font-family:ui-monospace,Menlo,monospace;font-size:24px;font-weight:800;letter-spacing:1px;margin-top:2px">' + esc(row.full) + '</div>';
+    h += '<div class="hint" style="margin-top:6px">' + esc(row.owner) + ' 的包裹</div>';
+    h += '</div>';
+    h += '<div class="filters" style="margin-bottom:12px">';
+    STORES.forEach(st => h += '<div class="chip store" data-ps="' + esc(st) + '">' + esc(st) + '</div>');
+    h += '</div>';
+    h += '<button class="btn-grey" id="psCancel" style="width:100%">先不選，回去看一下</button>';
+    sheet.innerHTML = h;
+    mask.classList.add('on');
+    const close = v => { mask.classList.remove('on'); mask.onclick = null; resolve(v); };
+    sheet.querySelectorAll('[data-ps]').forEach(el => el.onclick = () => close(el.dataset.ps));
+    $('#psCancel').onclick = () => close(null);
+    mask.onclick = e => { if (e.target === mask) close(null); };
+  });
 }
 
 /* 郵政 / D1 二選一 */
