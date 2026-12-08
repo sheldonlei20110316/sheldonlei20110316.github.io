@@ -990,7 +990,8 @@ function renderHome(){
   let html = '<div class="brief"><b>' + wait + '</b> 件待取' + (done ? '　·　' + done + ' 件已出庫' : '') + '</div>';
 
   /* 篩選：誰的 ＋ 門店（門店清單只列目前真的有快遞的店） */
-  if (filterStore !== '全部門店' && !db.items.some(i => i.store === filterStore)) filterStore = '全部門店';
+  /* 不再因「這家店沒件」而自動取消篩選：否則點沒件的店 chip 亮不起來，
+     看起來像按鈕失靈。沒件就顯示空狀態，由「清除篩選」退出。 */
   /* 篩選常駐顯示：誰的 ＋ 門店。門店少於兩家時不顯示那一排，免得多餘 */
   html += '<div class="filters">';
   ['全部', ...db.family].forEach(f => html += '<div class="chip ' + (filterOwner === f ? 'on' : '') + '" data-owner="' + esc(f) + '">' + esc(f) + '</div>');
@@ -1033,6 +1034,12 @@ function renderHome(){
 
   $('#view').querySelectorAll('[data-owner]').forEach(el => el.onclick = () => { filterOwner = el.dataset.owner; renderHome(); });
   $('#view').querySelectorAll('[data-fstore]').forEach(el => el.onclick = () => { filterStore = el.dataset.fstore; renderHome(); });
+  /* 選中的店若被擠到右邊看不見，把它滑到中間，免得「按了沒反應」 */
+  const onChip = $('#view').querySelector('[data-fstore].on');
+  if (onChip && onChip.parentElement){
+    const row = onChip.parentElement;
+    row.scrollLeft = Math.max(0, onChip.offsetLeft - (row.clientWidth - onChip.offsetWidth) / 2);
+  }
   $('#view').querySelectorAll('[data-act]').forEach(el => el.onclick = () => doAct(el.dataset.act, el.dataset.id));
   bindAdd();
   // 點取件碼直接複製，去驛站報號時不用手打
@@ -1193,6 +1200,8 @@ function stopSync(){
 }
 
 function doAct(act, id){
+  /* 這兩個動作不需要帶 id，必須排在「找不到 item 就 return」之前 */
+  if (act === 'resetFilter'){ filterOwner = '全部'; filterStore = '全部門店'; renderHome(); return; }
   if (act === 'clearDone'){
     if (!confirm('清空全部已出庫記錄？不可恢復。')) return;
     const at = Date.now();
@@ -1203,7 +1212,6 @@ function doAct(act, id){
   if (!it) return;
   if (act === 'done'){ it.done = true; it.doneAt = Date.now(); it.upd = it.doneAt; save(); refreshView(); toast('已出庫：' + it.full); }
   else if (act === 'undone'){ it.done = false; it.doneAt = 0; it.upd = Date.now(); save(); refreshView(); toast('已撤回'); }
-  else if (act === 'resetFilter'){ filterOwner = '全部'; filterStore = '全部門店'; renderHome(); }
   else if (act === 'del'){ db.gone = (db.gone || []).concat([{id: id, at: Date.now()}]); db.items = db.items.filter(i => i.id !== id); save(); refreshView(); toast('已刪除'); }
   else if (act === 'edit') openEdit(it);
   else if (act === 'more') openMore(it);
