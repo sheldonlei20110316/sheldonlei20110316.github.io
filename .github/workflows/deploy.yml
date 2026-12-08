@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths-ignore:
       - index.html
+      - 'homeexd/index.html'
   workflow_dispatch:
 
 permissions:
@@ -27,13 +28,15 @@ jobs:
       - name: Download app
         run: |
           curl -fsSL --retry 3 --max-time 180 "${{ steps.src.outputs.url }}" -o index.html
-          wc -c index.html
+          mkdir -p homeexd
+          cp index.html homeexd/index.html
+          wc -c index.html homeexd/index.html
 
       - name: Commit index.html
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html
+          git add index.html homeexd/index.html
           git diff --cached --quiet && echo "內容沒變，不用發布" && exit 0
           git commit -m "發布最新版本 $(date -u +%Y-%m-%dT%H:%MZ)"
           git push
