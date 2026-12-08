@@ -989,13 +989,24 @@ function renderHome(){
   const filtered = (filterOwner !== '全部' || filterStore !== '全部門店');
   let html = '<div class="brief"><b>' + wait + '</b> 件待取' + (done ? '　·　' + done + ' 件已出庫' : '') + '</div>';
 
-  html += '<details class="fold"' + (filtered ? ' open' : '') + '><summary>只看誰的' + (filtered ? '（' + esc(filterOwner) + '）' : '') + '</summary>';
+  /* 篩選：誰的 ＋ 門店（門店清單只列目前真的有快遞的店） */
+  const storePool = Array.from(new Set(db.items.map(i => i.store).filter(Boolean)));
+  if (filterStore !== '全部門店' && !storePool.includes(filterStore)) filterStore = '全部門店';
+  /* 篩選常駐顯示：誰的 ＋ 門店。門店少於兩家時不顯示那一排，免得多餘 */
   html += '<div class="filters">';
   ['全部', ...db.family].forEach(f => html += '<div class="chip ' + (filterOwner === f ? 'on' : '') + '" data-owner="' + esc(f) + '">' + esc(f) + '</div>');
-  html += '</div></details>';
+  html += '</div>';
+  if (storePool.length > 1 || (filterStore !== '全部門店')){
+    html += '<div class="filters">';
+    html += '<div class="chip store ' + (filterStore === '全部門店' ? 'on' : '') + '" data-fstore="全部門店">全部門店</div>';
+    storePool.forEach(s => html += '<div class="chip store ' + (filterStore === s ? 'on' : '') + '" data-fstore="' + esc(s) + '">' + esc(s) + '</div>');
+    html += '</div>';
+  }
 
   if (!shown.length){
-    html += '<div class="empty"><span class="big">📭</span>這裡還沒有快遞<br>去「登記取件碼」加一條</div>';
+    html += filtered
+      ? '<div class="empty"><span class="big">🔍</span>這個條件下沒有快遞<br><button class="btn-grey btn-sm" style="margin-top:12px" data-act="resetFilter">清除篩選</button></div>'
+      : '<div class="empty"><span class="big">📭</span>這裡還沒有快遞<br>去「登記取件碼」加一條</div>';
   } else {
     const wl = shown.filter(i => !i.done), dl = shown.filter(i => i.done);
     if (wl.length){ html += '<div class="sec-title">待取 ' + wl.length + ' 件</div>'; wl.forEach(i => html += cardHTML(i)); }
@@ -1020,6 +1031,7 @@ function renderHome(){
   $('#view').innerHTML = page;
 
   $('#view').querySelectorAll('[data-owner]').forEach(el => el.onclick = () => { filterOwner = el.dataset.owner; renderHome(); });
+  $('#view').querySelectorAll('[data-fstore]').forEach(el => el.onclick = () => { filterStore = el.dataset.fstore; renderHome(); });
   $('#view').querySelectorAll('[data-act]').forEach(el => el.onclick = () => doAct(el.dataset.act, el.dataset.id));
   bindAdd();
   // 點取件碼直接複製，去驛站報號時不用手打
@@ -1190,6 +1202,7 @@ function doAct(act, id){
   if (!it) return;
   if (act === 'done'){ it.done = true; it.doneAt = Date.now(); it.upd = it.doneAt; save(); refreshView(); toast('已出庫：' + it.full); }
   else if (act === 'undone'){ it.done = false; it.doneAt = 0; it.upd = Date.now(); save(); refreshView(); toast('已撤回'); }
+  else if (act === 'resetFilter'){ filterOwner = '全部'; filterStore = '全部門店'; renderHome(); }
   else if (act === 'del'){ db.gone = (db.gone || []).concat([{id: id, at: Date.now()}]); db.items = db.items.filter(i => i.id !== id); save(); refreshView(); toast('已刪除'); }
   else if (act === 'edit') openEdit(it);
   else if (act === 'more') openMore(it);
