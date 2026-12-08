@@ -990,18 +990,19 @@ function renderHome(){
   let html = '<div class="brief"><b>' + wait + '</b> 件待取' + (done ? '　·　' + done + ' 件已出庫' : '') + '</div>';
 
   /* 篩選：誰的 ＋ 門店（門店清單只列目前真的有快遞的店） */
-  const storePool = Array.from(new Set(db.items.map(i => i.store).filter(Boolean)));
-  if (filterStore !== '全部門店' && !storePool.includes(filterStore)) filterStore = '全部門店';
+  if (filterStore !== '全部門店' && !db.items.some(i => i.store === filterStore)) filterStore = '全部門店';
   /* 篩選常駐顯示：誰的 ＋ 門店。門店少於兩家時不顯示那一排，免得多餘 */
   html += '<div class="filters">';
   ['全部', ...db.family].forEach(f => html += '<div class="chip ' + (filterOwner === f ? 'on' : '') + '" data-owner="' + esc(f) + '">' + esc(f) + '</div>');
   html += '</div>';
-  if (storePool.length > 1 || (filterStore !== '全部門店')){
-    html += '<div class="filters">';
-    html += '<div class="chip store ' + (filterStore === '全部門店' ? 'on' : '') + '" data-fstore="全部門店">全部門店</div>';
-    storePool.forEach(s => html += '<div class="chip store ' + (filterStore === s ? 'on' : '') + '" data-fstore="' + esc(s) + '">' + esc(s) + '</div>');
-    html += '</div>';
-  }
+  /* 門店篩選：固定六家，永遠都在，不清單裡有沒有件都不消失 */
+  html += '<div class="filters">';
+  html += '<div class="chip store ' + (filterStore === '全部門店' ? 'on' : '') + '" data-fstore="全部門店">全部門店</div>';
+  STORES.forEach(s => {
+    const n = db.items.filter(i => !i.done && i.store === s).length;
+    html += '<div class="chip store ' + (filterStore === s ? 'on' : '') + '" data-fstore="' + esc(s) + '">' + esc(s) + (n ? ' ' + n : '') + '</div>';
+  });
+  html += '</div>';
 
   if (!shown.length){
     html += filtered
