@@ -615,7 +615,7 @@ function copyText(text){
 /* ================= 資料 ================= */
 const ADMIN_NAMES = ['管理員'];   // 管理員永不列入快件人
 const KEY = 'familyExpressV3';
-const STORES = ['D1', '兔喜', 'D1櫃', '喵站', '郵政', '京東'];
+const STORES = ['D1', '兔喜', 'D1櫃', '喵站', '郵政', '京東', '順豐'];
 let db = loadDB();
 
 function defaultFamily(){ return ['Sheldon', '媽媽', '爸爸', '妹妹']; }
@@ -840,6 +840,10 @@ function classifyCode(raw){
   // 京東：J 開頭的三段碼，如 J-12-0711
   m = t.match(/^J\d{0,2}-(\d{1,3})-(\d{2,8})$/i);
   if (m) return {store: '京東', why: 'J 開頭的取件碼，如 J-' + m[1] + '-' + m[2]};
+
+  // 順豐：Y1–Y4 ＋ 層號 ＋ 取貨碼，如 Y2-3-5678（Y 只有 1–4）
+  m = t.match(/^Y([1-4])-(\d{1,3})-(\d{2,15})$/i);
+  if (m) return {store: '順豐', why: 'Y' + m[1] + ' 開頭的取件碼，如 Y' + m[1] + '-' + m[2] + '-…'};
 
   // 兔喜：只認 A / B / C / F / K / O 開頭（S 帶數字上一條已處理）
   m = t.match(/^([ABCFKO])(\d{1,2})-(\d{1,3})-(\d{2,8})$/i);
@@ -1419,6 +1423,7 @@ function guideMarkup(){
   h += '個位貨架號帶零 → <b>郵政</b>，例 03-8-0814；不帶零 → <b>D1</b><br>';
   h += '100-架號-碼 → <b>喵站</b>，例 100-20-1239<br>';
   h += 'S-架號-碼／J-架號-碼 → <b>喵站</b>／<b>京東</b><br>';
+  h += 'Y1–Y4-層號-碼 → <b>順豐</b>，例 Y2-3-5678<br>';
   h += '判不出的會先放預設門店，登記前改一下。<br>';
   h += '<b>圖上寫「出示單號後 X 位」時不自動判店</b>，一定會問你選哪家，因為只看幾位數認不出驛站。</div></details>';
   return h;
